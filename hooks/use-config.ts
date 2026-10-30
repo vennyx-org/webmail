@@ -83,6 +83,8 @@ export interface ConfigData {
    * Server build only: Lite has no server to answer on a second host name.
    */
   pluginFrameSubdomain?: string;
+  /** Fork: password changes go to the external provider (PASSWORD_CHANGE_URL); absent when unset. */
+  externalPasswordChange?: boolean;
 }
 
 interface AppConfig extends ConfigData {

@@ -16,6 +16,7 @@ import { isNoThirdPartyTrafficOn } from '@/lib/admin/third-party-mode';
 import { parsePluginFrameLabel } from '@/lib/plugin-sandbox/frame-origin';
 import { browserErrorSettings } from '@/lib/error-reporting/settings';
 import { parseTrustedAuthservIds } from '@/lib/trusted-authserv';
+import { getPasswordChangeUrl } from '@/lib/external-password-change';
 
 /**
  * Runtime configuration endpoint
@@ -137,6 +138,10 @@ export async function GET(request: NextRequest) {
       // Error reporting (lib/error-reporting/client.ts): off unless a DSN is
       // set or this server counts errors. The DSN is public by design.
       errorReporting: await browserErrorSettings(),
+      // Fork: password changes go to PASSWORD_CHANGE_URL
+      // (lib/external-password-change). Left out when unset, so the response
+      // stays exactly upstream's.
+      ...(getPasswordChangeUrl() ? { externalPasswordChange: true } : {}),
     },
     {
       // Runtime settings can change without new asset URLs. Prevent stale

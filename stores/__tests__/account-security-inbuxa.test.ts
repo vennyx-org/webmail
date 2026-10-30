@@ -14,6 +14,12 @@ vi.mock('@/lib/auth/active-account-slot', () => ({
 }));
 vi.mock('@/lib/browser-navigation', () => ({ apiFetch: vi.fn() }));
 vi.mock('@/lib/lite', () => ({ IS_LITE: false }));
+// Fork: the loaded config has no PASSWORD_CHANGE_URL (lib/external-password-change).
+vi.mock('@/lib/external-password-change-client', () => ({
+  cachedExternalPasswordChange: () => false,
+  isExternalPasswordChangeEnabled: async () => false,
+  changePasswordViaExternalProvider: vi.fn(),
+}));
 
 import { apiFetch } from '@/lib/browser-navigation';
 import { bumpStoreEpoch } from '@/lib/store-epoch';

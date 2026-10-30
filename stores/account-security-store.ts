@@ -9,6 +9,9 @@ import { getManagementCapability } from '@/lib/stalwart/management-capability';
 import { getActiveAccountSlot } from '@/lib/auth/active-account-slot';
 import { currentStoreEpoch } from '@/lib/store-epoch';
 import { accountSecurityHooks } from '@/lib/plugin-hooks';
+import {
+  cachedExternalPasswordChange, changePasswordViaExternalProvider, isExternalPasswordChangeEnabled,
+} from '@/lib/external-password-change-client';
 
 // Security hooks fire only once the server confirmed the change, and carry no
 // secrets: never a password, TOTP seed or code, or an app password value.
@@ -133,6 +136,8 @@ function getManagementContext() {
   const options = { slot, management: { accountId, capability } };
   return {
     accountId,
+    // Fork: the external password-change path sends to the same slot.
+    slot,
     request: (calls: JmapMethodCall[]) => {
       // A cleared account's cookie slot may already belong to a new session.
       if (currentStoreEpoch() !== epoch) throw new Error('Account management context changed');
@@ -654,24 +659,39 @@ export const useAccountSecurityStore = create<AccountSecurityState>()((set, get)
   changePassword: async (currentPassword, newPassword, otpCode) => {
     set({ isSaving: true, error: null });
     try {
-      const { accountId, request, isCurrent } = getManagementContext();
-      const responses = await request([
-        [
-          'x:AccountPassword/set',
-          {
-            accountId,
-            update: {
-              singleton: {
-                currentSecret: currentPassword,
-                secret: newPassword,
-                ...otpCodePatch(otpCode),
+      const { accountId, request, isCurrent, slot } = getManagementContext();
+      // Fork: a deployment whose Stalwart reads a read-only directory sets
+      // PASSWORD_CHANGE_URL, and the change goes to that provider instead
+      // (lib/external-password-change). Its contract has no TOTP code, so an
+      // account with TOTP on stays on Stalwart's path, the one that verifies
+      // the code: never drop a code on the floor. Unset, this is upstream.
+      const totpOn = !!otpCode?.trim() || get().otpEnabled;
+      const epoch = currentStoreEpoch();
+      const external = !totpOn && (cachedExternalPasswordChange() ?? await isExternalPasswordChangeEnabled());
+      if (external) {
+        // The captured account's slot, as request() would use; a cleared
+        // account's slot may already belong to a new session.
+        if (currentStoreEpoch() !== epoch) throw new Error('Account management context changed');
+        await changePasswordViaExternalProvider(currentPassword, newPassword, slot);
+      } else {
+        const responses = await request([
+          [
+            'x:AccountPassword/set',
+            {
+              accountId,
+              update: {
+                singleton: {
+                  currentSecret: currentPassword,
+                  secret: newPassword,
+                  ...otpCodePatch(otpCode),
+                },
               },
             },
-          },
-          '0',
-        ],
-      ]);
-      requireAccountPasswordUpdate(responses, 'Failed to change password');
+            '0',
+          ],
+        ]);
+        requireAccountPasswordUpdate(responses, 'Failed to change password');
+      }
       void accountSecurityHooks.onPasswordChange.emit({});
       // The session still authenticates with the old password; switch it over
       // so the next request does not bounce the user to the login page.
