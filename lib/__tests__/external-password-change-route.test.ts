@@ -226,4 +226,95 @@ describe('POST /api/account/change-password', () => {
     expect(logged).not.toContain(CURRENT);
     expect(logged).not.toContain(NEXT);
   });
+
+  it('refuses a session against a server the admin did not configure, without calling the provider', async () => {
+    getStalwartCredentials.mockResolvedValueOnce(creds({ trusted: false }));
+
+    const res = await POST(request({ currentPassword: CURRENT, newPassword: NEXT }));
+
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/account/change-password attempt budget', () => {
+  // A fresh module per test: the budgets are module state.
+  async function freshPost() {
+    vi.resetModules();
+    return (await import('@/app/api/account/change-password/route')).POST;
+  }
+
+  afterEach(() => {
+    vi.doUnmock('@/lib/auth/verify-budget');
+  });
+
+  it('answers 429 after five rejected current passwords for one account, without calling the provider', async () => {
+    const post = await freshPost();
+    for (let i = 0; i < 5; i++) {
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      expect((await post(request({ currentPassword: `wrong-${i}`, newPassword: NEXT }))).status).toBe(401);
+    }
+
+    const res = await post(request({ currentPassword: CURRENT, newPassword: NEXT }));
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('counts per account even when the client address changes', async () => {
+    const post = await freshPost();
+    for (let i = 0; i < 5; i++) {
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      await post(request({ currentPassword: `wrong-${i}`, newPassword: NEXT }, { 'x-forwarded-for': `203.0.113.${i + 1}` }));
+    }
+
+    const res = await post(request({ currentPassword: CURRENT, newPassword: NEXT }, { 'x-forwarded-for': '198.51.100.7' }));
+
+    expect(res.status).toBe(429);
+  });
+
+  it('does not spend the budget on successes or provider failures', async () => {
+    const post = await freshPost();
+    for (let i = 0; i < 6; i++) {
+      providerAnswers(i % 2 ? 200 : 500, {});
+      const res = await post(request({ currentPassword: CURRENT, newPassword: NEXT }));
+      expect(res.status).not.toBe(429);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  it('names its own counters in the shared store, one per budget', async () => {
+    const names: string[] = [];
+    vi.doMock('@/lib/auth/verify-budget', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('@/lib/auth/verify-budget')>();
+      return {
+        ...actual,
+        createFailureBudget: (options: Parameters<typeof actual.createFailureBudget>[0]) => {
+          names.push(options.name);
+          return actual.createFailureBudget(options);
+        },
+      };
+    });
+    await freshPost();
+
+    expect(names).toEqual(['password-change-client', 'password-change-account']);
+  });
+
+  it('refuses with 503 when the shared store cannot count the attempt, without calling the provider', async () => {
+    vi.doMock('@/lib/auth/verify-budget', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('@/lib/auth/verify-budget')>();
+      const { StoreUnavailableError } = await import('@/lib/shared-store/types');
+      return {
+        ...actual,
+        createFailureBudget: () => ({ reserve: async () => { throw new StoreUnavailableError(); } }),
+      };
+    });
+    const post = await freshPost();
+
+    const res = await post(request({ currentPassword: CURRENT, newPassword: NEXT }));
+
+    expect(res.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

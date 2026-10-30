@@ -74,6 +74,9 @@ export const SERVER_STATE_ALLOWLIST: AllowedState[] = [
   { site: 'app/api/auth/discover-server/route.ts#discoverBudget', class: 'store-backed', why: 'createFailureBudget: shared counters in shared mode' },
   { site: 'lib/auth/verify-budget.ts#loginBudget', class: 'store-backed', why: 'createFailureBudget: shared counters in shared mode' },
   { site: 'lib/auth/verify-budget.ts#adminSignInBudget', class: 'store-backed', why: 'createFailureBudget: shared counters in shared mode' },
+  // Fork: the external password-change route (PASSWORD_CHANGE_URL).
+  { site: 'app/api/account/change-password/route.ts#clientBudget', class: 'store-backed', why: 'createFailureBudget: shared counters in shared mode' },
+  { site: 'app/api/account/change-password/route.ts#accountBudget', class: 'store-backed', why: 'createFailureBudget: shared counters in shared mode' },
   { site: 'lib/auth/verify-budget.ts#allowlist', class: 'per-process', why: 'LOGIN_RATE_LIMIT_ALLOWLIST as parsed from this process\'s environment' },
   { site: 'lib/bimi/lookup.ts#shared', class: 'cache', why: 'BIMI records and logos, 24 h / 6 h / 10 min' },
   { site: 'lib/bimi/roots.ts#parsed', class: 'per-process', why: 'pinned root certificates parsed once' },
