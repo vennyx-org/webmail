@@ -1,6 +1,7 @@
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import type { FilterRule } from '@/lib/jmap/sieve-types';
 import type { SieveCapabilities, SieveScript } from '@/lib/jmap/core/sieve';
+import { getCachedConfig } from '@/hooks/use-config';
 import { parseScript, type ParseResult } from '@/lib/sieve/parser';
 import {
   FILTERS_SCRIPT_NAME, findServerVacationScript, generateScript, isManagedScriptName, isServerVacationScript,
@@ -254,6 +255,7 @@ export function renderFiltersScript(
     extensions: filters.capabilities?.sieveExtensions,
     serverRules: filters.parsed.serverRules,
     pluginSections: filters.parsed.pluginSections,
+    serverIncludes: getCachedConfig()?.sieveServerIncludes,
   });
 }
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { registerAccountStore } from '@/lib/account-state-manager';
+import { getCachedConfig } from '@/hooks/use-config';
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import type { FilterRule, VacationAudience, VacationForward, VacationSieveConfig } from '@/lib/jmap/sieve-types';
 import type { SieveCapabilities } from '@/lib/jmap/core/sieve';
@@ -293,6 +294,7 @@ export const useFilterStore = create<FilterStore>()((set, get) => ({
           extensions: sieveCapabilities?.sieveExtensions,
           serverRules,
           pluginSections,
+          serverIncludes: getCachedConfig()?.sieveServerIncludes,
         });
       }
       const written = await writeFiltersScript(client, selectedAccountId || null, content, activeScriptId);
@@ -762,6 +764,7 @@ export async function syncVacationWithFilters(
       extensions: capabilities?.sieveExtensions,
       serverRules: parsed?.serverRules,
       pluginSections: parsed?.pluginSections,
+      serverIncludes: getCachedConfig()?.sieveServerIncludes,
     }),
     sieveAccountId,
   );

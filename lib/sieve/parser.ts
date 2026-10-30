@@ -1,3 +1,4 @@
+import { SERVER_INCLUDES_MARKER_RE, isServerIncludeBlock, serverIncludeNamesIn } from '@/lib/sieve/server-includes';
 import type {
   FilterAction,
   FilterCondition,
@@ -890,7 +891,12 @@ function readMetadata(content: string, beginIdx: number): { metadata: FilterMeta
  * block may fail to round-trip cleanly (e.g. a value with literal braces) but
  * the `# Rule: <name>` marker still identifies it as ours.
  */
-function isBulwarkBlock(raw: string, metadata: FilterMetadata, bulwarkRules: FilterRule[]): boolean {
+function isBulwarkBlock(
+  raw: string,
+  metadata: FilterMetadata,
+  bulwarkRules: FilterRule[],
+  serverIncludes: Set<string>,
+): boolean {
   // The name ends with its line, and may be empty.
   const match = raw.match(RULE_COMMENT_RE);
   if (match) {
@@ -902,6 +908,8 @@ function isBulwarkBlock(raw: string, metadata: FilterMetadata, bulwarkRules: Fil
     if (bulwarkRules.some(b => oneLine(b.name) === name)) return true;
   }
   if (VACATION_COMMENT_RE.test(raw)) return true;
+  // Fork: the generator writes the server-managed includes again.
+  if (SERVER_INCLUDES_MARKER_RE.test(raw) || isServerIncludeBlock(raw, serverIncludes)) return true;
   // The generator writes the forwarding block from the metadata again.
   // Only written while switched on, so only then is such a block Bulwark's.
   if (metadata.vacationForward?.enabled && VACATION_FORWARD_MARKER_RE.test(raw)) return true;
@@ -958,7 +966,8 @@ function parseBulwarkScript(content: string, beginIdx: number): ParseResult {
     ...nextcloud.requires.filter(r => !external.externalRequires.includes(r)),
   ];
 
-  const filteredExternal = external.rules.filter(r => !isBulwarkBlock(r.rawBlock || '', metadata, bulwarkRules));
+  const serverIncludes = serverIncludeNamesIn(content);
+  const filteredExternal = external.rules.filter(r => !isBulwarkBlock(r.rawBlock || '', metadata, bulwarkRules, serverIncludes));
 
   const { vacationScriptName, vacationAudienceIdle } = findVacationInclude(external.rules, metadata);
 
